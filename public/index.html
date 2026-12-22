@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ledger Window</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Ledger Window</h1>
+        <p>Which ledger did your export skip, and was your transaction in it?</p>
+        <span class="badge">Stellar Testnet · read only · no wallet</span>
+      </header>
+
+      <dl class="facts">
+        <div>
+          <dt>Expected</dt>
+          <dd><strong>5 ledgers</strong> <span id="range">…</span></dd>
+        </div>
+        <div>
+          <dt>Your export</dt>
+          <dd><strong id="row-count">…</strong></dd>
+        </div>
+        <div>
+          <dt>Expected transaction</dt>
+          <dd><a id="tx-link" target="_blank" rel="noopener noreferrer">…</a></dd>
+        </div>
+      </dl>
+
+      <section class="controls" aria-label="What to check">
+        <div class="group" role="group" aria-label="Export">
+          <button type="button" id="use-omitted" aria-pressed="true">Sample: one row left out</button>
+          <button type="button" id="use-intact" aria-pressed="false">Sample: all five rows</button>
+          <label class="file">Open your file…<input type="file" id="file" accept=".json,.csv,text/csv,application/json" /></label>
+        </div>
+        <fieldset class="group">
+          <legend class="hidden">Where the real ledgers come from</legend>
+          <label><input type="radio" name="mode" value="live" checked /> Live from Testnet</label>
+          <label><input type="radio" name="mode" value="replay" /> Replay saved evidence</label>
+        </fieldset>
+        <button type="button" id="check" disabled>Check sample</button>
+      </section>
+
+      <p id="source" class="source" aria-live="polite">Not checked yet.</p>
+      <ol id="ledgers" class="ledgers"></ol>
+
+      <div class="panels" aria-live="polite">
+        <section class="panel" id="coverage">
+          <h2>Export coverage</h2>
+          <p class="verdict">Not checked</p>
+          <p class="detail">Headers only. This never says whether every transaction was exported.</p>
+        </section>
+        <section class="panel" id="receipt">
+          <h2>Expected transaction</h2>
+          <p class="verdict">Not checked</p>
+          <p class="detail">Looked up on Testnet, never read from your file.</p>
+        </section>
+      </div>
+
+      <section class="proof" id="proof" hidden>
+        <h2>Checks that passed</h2>
+        <ul id="checks"></ul>
+      </section>
+
+      <details>
+        <summary>View or edit the export under test</summary>
+        <textarea id="export" rows="12" spellcheck="false" aria-label="Export under test"></textarea>
+      </details>
+    </main>
+  </body>
+</html>

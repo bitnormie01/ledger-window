@@ -1,0 +1,35 @@
+{
+  "name": "ledger-window",
+  "version": "1.0.0",
+  "description": "Find the ledger a Stellar export skipped, and prove whether your transaction was in it.",
+  "license": "MIT",
+  "author": "bitnormie01",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bitnormie01/ledger-window.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prestart": "npm run build",
+    "start": "node dist/src/server.js",
+    "precheck": "npm run build",
+    "check": "node dist/src/cli.js",
+    "premarker": "npm run build",
+    "marker": "node dist/src/marker.js",
+    "precapture": "npm run build",
+    "capture": "node dist/src/capture-cli.js",
+    "pretest": "npm run build",
+    "test": "node --test \"dist/test/*.test.js\""
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,4 @@
+# Same bytes on every platform: the tests compare the committed samples exactly.
+* text=auto eol=lf
+*.png binary
+*.mp4 binary

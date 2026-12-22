@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# samples you create with `npm run marker` or `npm run capture`
+my-sample*/
+.env
+*.log
+.private/
