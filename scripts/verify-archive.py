@@ -1,6 +1,6 @@
-"""Check a saved sample against SDF's Testnet history archive, without Horizon or this project's code.
+"""Check a proof bundle against SDF's Testnet history archive, without Horizon or this project's code.
 
-    python scripts/verify-archive.py sample
+    python scripts/verify-archive.py sample/proof.json
 
 Python 3.9+, standard library only. Exit code 0 means every check passed.
 """
@@ -33,33 +33,32 @@ def records(category, sequence, cache={}):
     return cache[url]
 
 
-def main(folder):
-    evidence = json.loads(Path(folder, "evidence.json").read_text(encoding="utf-8"))
-    rows = json.loads(Path(folder, "intact.json").read_text(encoding="utf-8"))["ledgers"]
-    tx_hash = bytes.fromhex(evidence["txHash"])
-    holders, ok = [], len(rows) == len(evidence["ledgers"]) == 5
-
-    for row, saved in zip(rows, evidence["ledgers"]):
-        sequence = row["sequence"]
-        header = base64.b64decode(saved["headerXdr"])
-        ledger_id = hashlib.sha256(header).digest()
+def main(path):
+    proof = json.loads(Path(path).read_text(encoding="utf-8"))
+    ok, headers = True, {}
+    for sequence, header_xdr in sorted((int(k), v) for k, v in proof["headers"].items()):
+        header = base64.b64decode(header_xdr)
+        headers[sequence] = header
         # Each archive record starts with the ledger ID, followed by the header itself.
-        archived = any(r.startswith(ledger_id + header) for r in records("ledger", sequence))
-        matches = archived and ledger_id.hex() == row["hash"]
-        ok = ok and matches
-        print(f"ledger {sequence}: header {'matches' if matches else 'DOES NOT MATCH'} the archive")
+        prefix = hashlib.sha256(header).digest() + header
+        if not any(r.startswith(prefix) for r in records("ledger", sequence)):
+            ok = False
+            print(f"ledger {sequence}: header DOES NOT MATCH the archive")
+    print(f"{len(headers)} ledger headers compared with the archive: {'all match' if ok else 'MISMATCH'}")
 
-        # A results record is: ledger number, the result set, then an empty extension.
-        for record in records("results", sequence):
-            if struct.unpack(">I", record[:4])[0] == sequence:
-                result_set = record[4:-4]
-                if tx_hash in result_set and hashlib.sha256(result_set).digest() in header:
-                    holders.append(sequence)
-
-    print(f"transaction {evidence['txHash']}")
-    print(f"  in the archived results of ledger(s): {holders or 'none'}")
-    return 0 if ok and len(holders) == 1 else 1
+    for tx_hex in proof["transactions"]:
+        tx_hash, holders = bytes.fromhex(tx_hex), []
+        for sequence, header in headers.items():
+            # A results record is: ledger number, the result set, then an empty extension.
+            for record in records("results", sequence):
+                if struct.unpack(">I", record[:4])[0] == sequence:
+                    result_set = record[4:-4]
+                    if tx_hash in result_set and hashlib.sha256(result_set).digest() in header:
+                        holders.append(sequence)
+        ok = ok and len(holders) == 1
+        print(f"transaction {tx_hex}: in the archived results of ledger(s) {holders or 'none'}")
+    return 0 if ok and headers else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "sample"))
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "sample/proof.json"))

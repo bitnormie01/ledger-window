@@ -1,119 +1,117 @@
+/** Real Testnet bytes from sample/, checked offline; some tests alter them to see the check fail. */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { check, type Report } from '../src/check.js';
-import { INTACT, LEDGERS, MARKED, OMITTED, fakeHorizon, rebuild, sample } from './fixtures.js';
+import { fileURLToPath } from 'node:url';
+import { check, headline } from '../src/check.js';
+import { HORIZON, horizonSource, parseProof, proofSource, emptyProof, recording, type Fetch, type Proof } from '../src/source.js';
 
-const live = (fetchImpl = fakeHorizon(), text = OMITTED) => check(text, sample(), { mode: 'live', fetchImpl });
-const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const txPath = `/transactions/${sample().txHash}`;
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const read = (name: string) => readFileSync(`${root}sample/${name}`, 'utf8');
+const samples = JSON.parse(read('samples.json')) as { id: string; file: string; from: number; to: number; txHash: string }[];
+const proof = (): Proof => parseProof(read('proof.json'));
 
-function bothUnverified(report: Report, message: RegExp) {
-  assert.equal(report.coverage.status, 'not-verified');
-  assert.equal(report.receipt.status, 'not-verified');
-  assert.match((report.receipt as { reason: string }).reason, message);
-  assert.deepEqual(report.checks, []);
+function sample(id: string) {
+  const s = samples.find((entry) => entry.id === id)!;
+  return { exportText: read(s.file), from: s.from, to: s.to, txHash: s.txHash };
 }
+const run = (id: string, bundle = proof()) => check(sample(id), proofSource(bundle));
 
-function receiptOnlyUnverified(report: Report, message: RegExp) {
-  assert.equal(report.coverage.status, 'missing', 'separately valid coverage is kept');
-  assert.equal(report.receipt.status, 'not-verified');
-  assert.match((report.receipt as { reason: string }).reason, message);
-}
-
-test('live and replay agree: one ledger missing, and the transaction is in it', async () => {
-  for (const report of [await live(), await check(OMITTED, sample(), { mode: 'replay' })]) {
-    assert.deepEqual(report.coverage, {
-      status: 'missing',
-      present: LEDGERS.filter((l) => l !== MARKED).map((l) => l.sequence),
-      missing: [MARKED.sequence],
-    });
-    assert.equal(report.receipt.status, 'verified');
-    assert.equal(report.receipt.status === 'verified' && report.receipt.inMissingLedger, true);
-  }
+test('one default ledger query returns 10 of 30 ledgers, and misses the marker', async () => {
+  const report = await run('ledger-page');
+  assert.equal(report.status, 'incomplete');
+  assert.equal(report.missingLedgers.length, 20);
+  assert.equal(report.transaction?.status === 'verified' && report.transaction.inExport, false);
 });
 
-test('the intact export is complete and the transaction is in a present ledger', async () => {
-  const report = await live(fakeHorizon(), INTACT);
-  assert.equal(report.coverage.status, 'complete');
-  assert.equal(report.receipt.status === 'verified' && report.receipt.inMissingLedger, false);
+test('a default transaction query leaves transactions out; a complete one does not', async () => {
+  assert.equal((await run('default-page')).missingTransactions, 18);
+  const failed = await run('failed-left-out');
+  assert.equal(failed.missingTransactions, 1);
+  assert.deepEqual(failed.transaction?.status === 'verified' && [failed.transaction.successful, failed.transaction.inExport], [false, false]);
+  const complete = await run('complete');
+  assert.equal(complete.status, 'complete');
+  assert.equal(headline(complete), 'Complete: every transaction of 1 ledger is listed');
 });
 
-test('replay says replay and never calls the network', async () => {
-  const forbidden = () => assert.fail('replay must not fetch');
-  const report = await check(OMITTED, sample(), { mode: 'replay', fetchImpl: forbidden });
-  assert.equal(report.mode, 'replay');
-  assert.equal(report.capturedAt, sample().capturedAt);
-  assert.ok(!report.checks.some((line) => line.includes('just now')));
+test('a row that differs from the real ledger is reported as wrong', async () => {
+  const request = sample('ledger-page');
+  const page = JSON.parse(request.exportText);
+  page._embedded.records[0].hash = '0'.repeat(64);
+  page._embedded.records[1].successful_transaction_count += 1;
+  const report = await check({ ...request, exportText: JSON.stringify(page) }, proofSource(proof()));
+  assert.deepEqual(report.ledgers.filter((l) => l.state === 'wrong').length, 2);
 });
 
-test('a bad file still gets the transaction looked up, with no claim about the file', async () => {
-  const report = await live(fakeHorizon(), 'garbage');
-  assert.equal(report.coverage.status, 'rejected');
-  assert.equal(report.receipt.status === 'verified' && report.receipt.inMissingLedger, null);
+test('without a stated range, only gaps between the rows can be seen', async () => {
+  const { exportText } = sample('ledger-page');
+  const report = await check({ exportText }, proofSource(proof()));
+  assert.equal(report.status, 'complete');
+  assert.equal(report.rangeFromFile, true);
 });
 
-test('Horizon calling a transaction successful does not stand in for evidence', async () => {
-  for (const envelope_xdr of ['', 'garbage', undefined]) {
-    const fetchImpl = fakeHorizon(sample(), (path) =>
-      path === txPath ? reply({ envelope_xdr, ledger: MARKED.sequence, successful: true }) : undefined,
-    );
-    receiptOnlyUnverified(await live(fetchImpl), /envelope/);
-  }
-});
-
-test('a contradicting or missing transaction record is not verified', async () => {
-  const record = { envelope_xdr: sample().envelopeXdr, ledger: MARKED.sequence, successful: true };
-  const cases: [unknown, number, RegExp][] = [
-    [{ ...record, ledger: MARKED.sequence + 1 }, 200, /contradicts itself/],
-    [{ ...record, successful: false }, 200, /contradicts itself/],
-    [{ ...record, ledger: undefined }, 200, /incomplete/],
-    [{}, 404, /reset or retention/],
-    [{}, 500, /status 500/],
+test('altered evidence is not believed', async () => {
+  const marker = sample('complete').txHash;
+  const tampered: [string, (p: Proof) => void][] = [
+    ['a result removed', (p) => void p.results['6387374']!.pop()],
+    ['a result edited', (p) => (p.results['6387374']![0]![1] = p.results['6387374']![1]![1])],
+    ['a header swapped', (p) => (p.headers['6387374'] = p.headers['6387373']!)],
+    ['a ledger missing from the bundle', (p) => void delete p.headers['6387374']],
   ];
-  for (const [body, status, message] of cases) {
-    const fetchImpl = fakeHorizon(sample(), (path) => (path === txPath ? reply(body, status) : undefined));
-    receiptOnlyUnverified(await live(fetchImpl), message);
+  for (const [what, alter] of tampered) {
+    const bundle = proof();
+    alter(bundle);
+    const report = await run('complete', bundle);
+    assert.equal(report.status, 'not-verified', what);
+    assert.equal(report.ledgers.length, 0, what);
   }
+  const bundle = proof();
+  bundle.transactions[marker]!.envelopeXdr = Object.values(bundle.transactions)[1]!.envelopeXdr;
+  assert.equal((await run('complete', bundle)).transaction?.status, 'not-verified');
 });
 
-test('an unreachable, rate-limited, wrong-network or reset source verifies nothing', async () => {
-  const down = () => Promise.reject(new TypeError('fetch failed'));
-  bothUnverified(await live(down), /could not be reached/);
-  bothUnverified(await live(fakeHorizon(sample(), () => reply({}, 429))), /rate limiting/);
-  bothUnverified(await live(fakeHorizon(sample(), () => reply({ network_passphrase: 'other' }))), /not on Stellar Testnet/);
-  bothUnverified(await live(fakeHorizon(sample(), (p) => (p.startsWith('/ledgers/') ? reply({}, 404) : undefined))), /reset or retention/);
-
-  const rewritten = sample();
-  rewritten.ledgers = rebuild(rewritten.ledgers, 0, []);
-  bothUnverified(await live(fakeHorizon(rewritten)), /differs from the saved one/);
+test('rows the ledger does not hold, and ranges too large, reject the file', async () => {
+  const request = { exportText: `ledger,transaction_hash\n6387374,${'0'.repeat(64)}` };
+  assert.equal((await check(request, proofSource(proof()))).status, 'rejected');
+  const huge = await check({ exportText: 'sequence\n5', from: 2, to: 5000 }, proofSource(proof()));
+  assert.match(huge.reason!, /limit/);
 });
 
-test('a slow source times out instead of showing an earlier result', async () => {
-  const slow = (_input: unknown, init?: RequestInit) =>
-    new Promise<Response>((_resolve, reject) => {
-      const keepAlive = setTimeout(() => {}, 5_000);
-      init!.signal!.addEventListener('abort', () => {
-        clearTimeout(keepAlive);
-        reject(new Error('aborted'));
-      });
-    });
-  bothUnverified(await check(OMITTED, sample(), { mode: 'live', fetchImpl: slow, timeoutMs: 20 }), /timed out/);
+test('the live client reads Horizon pages and the recording replays the same answer', async () => {
+  const bundle = proof();
+  const sequences = Object.keys(bundle.headers).map(Number);
+  const asked: string[] = [];
+  const fake: Fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, HORIZON);
+    asked.push(url.pathname);
+    const list = (records: unknown[]) => Response.json({ _embedded: { records } });
+    const [, kind, id] = url.pathname.split('/');
+    if (url.pathname === '/') return Response.json({ network_passphrase: 'Test SDF Network ; September 2015' });
+    if (kind === 'transactions') {
+      const record = bundle.transactions[id!]!;
+      return Response.json({ envelope_xdr: record.envelopeXdr, ledger: record.ledger });
+    }
+    if (id) return list(bundle.results[id]!.map(([hash, result_xdr]) => ({ hash, result_xdr })));
+    const first = Number(BigInt(url.searchParams.get('cursor')!) >> 32n) + 1;
+    const wanted = sequences.filter((s) => s >= first).slice(0, Number(url.searchParams.get('limit')));
+    return list(wanted.map((s) => ({ header_xdr: bundle.headers[s], paging_token: (BigInt(s) << 32n).toString() })));
+  };
+  const saved = emptyProof();
+  const live = await check(sample('ledger-page'), recording(horizonSource(fake), saved));
+  assert.deepEqual(await check(sample('ledger-page'), proofSource(saved)), live);
+  assert.equal(live.missingLedgers.length, 20);
+  assert.ok(asked.includes('/ledgers'));
 });
 
-test('damaged saved evidence verifies nothing, in either mode', async () => {
-  const damaged = sample();
-  damaged.ledgers[0]!.results.pop();
-  for (const mode of ['replay', 'live'] as const) {
-    bothUnverified(await check(OMITTED, damaged, { mode, fetchImpl: fakeHorizon() }), /do not match its header/);
+test('an unreachable, limited or wrong-network server verifies nothing', async () => {
+  const answers: Fetch[] = [
+    async () => Promise.reject(new Error('offline')),
+    async () => new Response('', { status: 429 }),
+    async () => new Response('', { status: 404 }),
+    async () => Response.json({ network_passphrase: 'Public Global Stellar Network ; September 2015' }),
+  ];
+  for (const fake of answers) {
+    assert.equal((await check(sample('complete'), horizonSource(fake))).status, 'not-verified');
   }
-});
-
-test('ledgers with more than one page of transactions are read completely', async () => {
-  const [hash, result] = sample().ledgers[0]!.results[0]!;
-  const many = Array.from({ length: 450 }, (_, i) => [i.toString(16).padStart(64, '0'), result] as [string, string]);
-  const evidence = sample();
-  evidence.ledgers = rebuild(evidence.ledgers, 0, [[hash, result], ...many]);
-  const report = await check(OMITTED, evidence, { mode: 'live', fetchImpl: fakeHorizon(evidence) });
-  assert.equal(report.receipt.status, 'verified');
-  assert.equal(report.ledgers[0]!.sequence, LEDGERS[0]!.sequence);
 });

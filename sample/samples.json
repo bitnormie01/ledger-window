@@ -1,0 +1,42 @@
+[
+  {
+    "id": "ledger-page",
+    "label": "Ledgers: one default query",
+    "story": "Wanted 30 ledgers around a transaction; asked Horizon once and set no limit.",
+    "query": "/ledgers?order=asc&cursor=27433476537974784",
+    "from": 6387355,
+    "to": 6387384,
+    "txHash": "a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa",
+    "file": "ledger-page.json"
+  },
+  {
+    "id": "failed-left-out",
+    "label": "Transactions: failed ones left out",
+    "story": "Reporting a failed transaction; exported its ledger without include_failed=true.",
+    "query": "/ledgers/6387374/transactions?limit=200",
+    "from": 6387374,
+    "to": 6387374,
+    "txHash": "13176311ae91f8b28cec3f0bf6880fb8e1d11b6961972bb0a51ed71681f1c3e2",
+    "file": "failed-left-out.json"
+  },
+  {
+    "id": "default-page",
+    "label": "Transactions: default page",
+    "story": "Exported one ledger and set no limit.",
+    "query": "/ledgers/6387374/transactions",
+    "from": 6387374,
+    "to": 6387374,
+    "txHash": "a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa",
+    "file": "default-page.json"
+  },
+  {
+    "id": "complete",
+    "label": "Transactions: complete export",
+    "story": "The same ledger with include_failed=true and limit=200.",
+    "query": "/ledgers/6387374/transactions?include_failed=true&limit=200",
+    "from": 6387374,
+    "to": 6387374,
+    "txHash": "a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa",
+    "file": "complete.json"
+  }
+]

@@ -1,167 +1,153 @@
 # Ledger Window
 
-[![Watch the demo: a missing ledger lights up next to the transaction it held](docs/demo/thumbnail.png)](docs/demo/ledger-window-demo.mp4)
+[![Watch the demo: one default Horizon query returns 10 of 30 ledgers](docs/demo/thumbnail.png)](docs/demo/ledger-window-demo.mp4)
 
-**Which ledger did your export skip, and was your transaction in it?**
+**Did your Stellar export silently leave something out?**
 
-Ledger Window takes a small export of Stellar ledger headers, names every ledger the file
-left out of a five-ledger range, and shows whether a transaction you care about was inside
-one of them. It does not take the API's word for that second part: it recomputes it from
-hashes.
+Give Ledger Window a ledger or transaction export. It rebuilds the real Testnet ledgers from
+their hashes and names what the file does not have: missing ledgers, wrong rows, missing
+transactions, and whether the one transaction you care about is in it. It runs in the browser
+(a static page, no server, no wallet, nothing uploaded) or from the command line.
+
+## The problem
+
+A short export looks exactly like a complete one. With Horizon's defaults:
+
+- a query returns **10 records** unless you set `limit`
+  ([ledger transactions reference](https://developers.stellar.org/docs/data/apis/horizon/api-reference/retrieve-a-ledgers-transactions));
+- **failed transactions are left out** unless you pass `include_failed=true`.
+
+Neither raises an error. Forgetting the flag has happened in real code: in
+[Tx-wats/core#173](https://github.com/Tx-wats/core/pull/173) (merged September 2026) a
+monitoring poller never asked for failed transactions, so its "transaction failed" alert could
+never fire, and its tests did not notice.
 
 ## Who it is for
 
-Someone about to publish or hand on a small slice of ledger data: a workshop or tutorial
-author, a data editor, a developer writing a bug report. If the export silently dropped the
-ledger that holds the example transaction, readers cannot reproduce the lesson. A missing
-row also reads very easily as "nothing happened there", which is a different claim.
+Someone about to publish, hand on or rely on a slice of Stellar data: a tutorial or workshop
+author, an analyst, a developer attaching data to a bug report, a reviewer who was sent such a
+file.
 
-## How to run
+To be plain about demand: **no one is known to have asked for this tool**, and it has no users
+yet. The evidence above is that the mistake it catches is easy to make, not that people will
+use a checker for it.
 
-You need Node 22.12 or later and an internet connection for live mode. There are no
-environment variables, accounts, wallets or keys to set up.
+## Try it
+
+Node 22.12 or later. No accounts, keys or environment variables.
 
 ```sh
 npm ci
 npm start
 ```
 
-Open <http://127.0.0.1:4173>. `npm start` builds and serves the page; `--port` or `PORT`
-changes the port (`npm start -- --port 5000`).
+Open <http://127.0.0.1:4173> (`npm start -- --port 5000` for another port) and click a sample.
+Each sample is the **unedited answer of a real Horizon query**, linked on the page:
 
-1. The page opens with a sample export that has **4 rows** for a **5 ledger** range.
-2. Press **Check sample**. The missing ledger lights up, next to the Testnet transaction
-   that is inside it.
-3. Try **Sample: all five rows**, or **Open your file**, or switch to **Replay saved
-   evidence**, which works offline and is labelled as a dated replay.
-
-Tests run offline:
-
-```sh
-npm test
-```
-
-## On Testnet
-
-The project's one marker is a classic `ManageData` operation
-(`ledger-window:marker` = `missing-is-not-zero`) from a throwaway account funded by
-Friendbot.
-
-| | |
+| Sample | Result |
 |---|---|
-| Transaction | [`a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa`](https://stellar.expert/explorer/testnet/tx/a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa) |
-| Ledger | [`6387374`](https://stellar.expert/explorer/testnet/ledger/6387374), in the window `6387372` to `6387376` |
-| Horizon | [receipt](https://horizon-testnet.stellar.org/transactions/a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa) |
+| 30 ledgers wanted, one query with no `limit` | 20 ledgers missing, including the one with the marker transaction |
+| One ledger's transactions without `include_failed` | the one failed transaction is absent |
+| One ledger's transactions with no parameters | 18 of 28 transactions absent |
+| The same ledger with `include_failed=true&limit=200` | complete |
 
-There is no contract: the product reads ledger data, so it has nothing to deploy.
+The queries and ranges were chosen to show these mistakes; the data in them was not altered. If
+a live check of a sample fails (for example after a Testnet reset), the page replays the saved
+bytes instead and says so.
 
-To check the saved evidence without Horizon and without any of this project's code, compare
-it with SDF's history archive (Python 3.9+, standard library only):
+Then open your own file, say which ledgers you meant to export, and optionally paste the hash
+of your transaction. From a check you can download the list of what is missing, and a **proof
+bundle** that repeats the check with no network.
 
-```sh
-python scripts/verify-archive.py sample
-```
-
-### If Testnet has been reset, or the records are gone
-
-Live mode then says **not verified** and shows no green result. Replay still works offline.
-To get a live result again, make your own marker (about 30 seconds):
-
-```sh
-npm run marker
-npm start -- --sample my-sample
-```
-
-`npm run marker` generates a key in memory, funds it with Friendbot, submits the marker,
-verifies it and writes `my-sample/`. The key is never written or printed.
-
-### Check your own transaction
-
-Any successful Testnet transaction works. This builds a five-ledger window around it:
-
-```sh
-npm run capture -- <transaction hash> my-sample-2
-npm start -- --sample my-sample-2
-```
+`npm run marker` writes a new transaction of your own to Testnet (throwaway key, funded by
+Friendbot, never saved).
 
 ## Command line
 
 ```sh
-npm run check -- sample/omitted.csv
-npm run check -- sample/omitted.json --replay
+npm run check -- sample/ledger-page.json --from 6387355 --to 6387384 --tx a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa
+npm run check -- sample/complete.json --proof sample/proof.json     # offline
+npm run check -- my-export.csv --from 100 --to 200 --save proof.json
 ```
 
-Exit code `0`: all five headers present. `1`: ledgers are missing. `2`: the file was
-rejected, or something could not be verified.
+Exit code `0`: nothing missing. `1`: something is missing or wrong. `2`: the file was rejected
+or something could not be verified. So it can gate a publishing script.
 
-### Export format
+## What it reads
 
-CSV with exactly this header line, or JSON as in [`sample/intact.json`](sample/intact.json):
+CSV, TSV or semicolon-separated text with a header line; JSON arrays; newline-delimited JSON; a
+Horizon page; a Stellar RPC `getLedgers` or `getTransactions` response.
 
-```
-sequence,hash,closed_at,successful_transaction_count
-```
+| Kind | Needed | Also checked if present |
+|---|---|---|
+| Ledgers | `sequence` or `ledger_sequence` | `hash` / `ledger_hash`, `closed_at` / `ledgerCloseTime`, `successful_transaction_count` / `tx_success_count` |
+| Transactions | `transaction_hash`, `txHash` or `hash` | `ledger` or `ledger_sequence` |
 
-`closed_at` looks like `2026-12-22T17:28:37Z`. Rows must be in ascending order. A file with
-a repeated, out-of-range or altered row is rejected whole, so a duplicate can never be
-counted as coverage.
+Column names follow Horizon and RPC; the other spellings are meant for warehouse-style exports.
+No file from stellar-etl or Hubble itself has been tried. A file with a repeated ledger or an
+unreadable value is rejected whole.
 
 ## How the proof works
 
-A ledger's ID is the SHA-256 of its header. The header contains the SHA-256 of the results
-of every transaction in that ledger. So for five consecutive ledgers the tool:
+A ledger's ID is the SHA-256 of its header. The header names the ID of the ledger before it and
+contains the SHA-256 of the results of every transaction in the ledger. So the tool:
 
-1. hashes each header to get the ledger ID, and checks that each names the one before it;
-2. hashes each ledger's full list of transaction results and compares it with the value
-   inside that header, which also fixes the successful-transaction count;
-3. hashes the transaction envelope to get its ID, and finds that ID with a success result in
-   one of those lists;
-4. for a marker, checks the source account and the single `ManageData` name and value.
+1. hashes every header in your range and checks that each names the one before it;
+2. hashes a ledger's full list of transaction results and compares it with the value in that
+   header, so a list with anything removed or changed does not pass;
+3. hashes your transaction's envelope to get its ID and finds that ID in one of those lists.
 
-Live mode reads all of this from `https://horizon-testnet.stellar.org` when you click, and
-also requires the five ledger IDs to equal the saved ones. Replay runs steps 1 to 4 on the
-saved bytes only. Both go through the same code. Anything that does not add up is shown as
-**not verified**; a server calling a transaction "successful" counts for nothing by itself.
+Anything that does not add up is shown as **not verified**, never as complete.
 
-The file and the transaction are judged separately. A bad file does not hide the receipt,
-and a valid receipt never makes a file look more complete.
+To check a proof bundle against SDF's history archive, without Horizon or this code
+(Python 3.9+): `python scripts/verify-archive.py sample/proof.json`.
 
-## What is mocked, limited or unfinished
+## On Testnet
 
-- **The gap in the demo is made on purpose.** `sample/omitted.*` is the complete export with
-  one row removed. No real export or network lost data.
-- **Replay is saved evidence**, captured at the time shown on screen. It proves the saved
-  bytes agree with each other; it does not contact the network.
-- **What you still trust:** that the five ledger IDs are Testnet's. The app reads them from
-  Horizon, and the archive script reads the history archive. SDF runs both, and nothing here
-  checks validator signatures.
-- **Headers only.** "5/5" never means every transaction, operation or event was exported.
-- **Fixed scope:** Testnet only, five consecutive ledgers, one expected transaction, and no
-  scanning of history or repair of exports.
-- The tests build altered ledgers for cases Testnet rarely shows, such as a ledger with no
-  transactions, and use a stand-in Horizon. No test touches the network.
-- No user research or adoption yet.
+| | |
+|---|---|
+| Marker transaction (`ManageData`, `ledger-window:marker`) | [`a14b99fa…e39fa`](https://stellar.expert/explorer/testnet/tx/a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa) |
+| Its ledger | [`6387374`](https://stellar.expert/explorer/testnet/ledger/6387374) |
 
-Gap detection itself is not new: Galexie's
+There is no contract: the tool reads ledger data, so there is nothing to deploy.
+
+## Limits
+
+- **Testnet only.**
+- **The anchor is trusted.** The hashes prove the ledgers are consistent with each other. That
+  they are Testnet's comes from Horizon (or the history archive in the script). Validator
+  signatures are not checked. An offline replay proves only that the bundle is consistent.
+- **Ranges:** up to 2000 ledgers for a ledger export, 60 for a transaction export. For a ledger
+  export, the contents of at most 30 missing ledgers and 30 counted rows are read; beyond that
+  a row's transaction count is not checked.
+- If you give no range it comes from the file, so rows lost at either end cannot be noticed.
+  The page says so when that happens.
+- Operations, effects, balances and other columns are not checked. An operations export is
+  checked only for which transactions it mentions.
+- It reports what is missing; it does not rebuild your file.
+- Horizon limits request rates; large ranges use many requests.
+
+Finding gaps is not new: Galexie's
 [`detect-gaps`](https://developers.stellar.org/docs/data/indexers/build-your-own/galexie/admin_guide/running)
-finds missing ledgers in a data lake, from the exporter's side. Ledger Window is for the
-person holding the exported file, and ties the gap to a transaction they can prove.
+audits a data lake, and Horizon has its own gap detection for its database. Both serve whoever
+runs the pipeline. Ledger Window serves whoever holds the exported file.
 
-## Code map
+## Development
+
+`npm test` runs offline, against the real saved bytes in `sample/` (altered in places to see
+the checks fail). CI runs it on Linux and Windows.
 
 | Path | What it holds |
 |---|---|
-| `src/chain.ts` | the hash checks; pure, no network |
-| `src/export.ts` | strict parsing of the file under test |
-| `src/check.ts` | one check: coverage and receipt, kept separate |
-| `src/horizon.ts` | read-only client, one fixed host, no redirects, timeouts |
-| `src/server.ts`, `public/` | loopback page |
-| `src/cli.ts`, `src/capture.ts`, `src/marker.ts` | command line tools |
-| `sample/` | the saved evidence and sample exports |
+| `src/chain.ts` | the hash checks; pure |
+| `src/export.ts` | reading the file under test |
+| `src/check.ts` | comparing the two |
+| `src/source.ts` | Testnet Horizon (one fixed host) and proof bundles |
+| `src/web.ts`, `public/` | the page; `npm run build` puts it in `site/` |
+| `src/cli.ts`, `src/serve.ts`, `src/marker.ts` | command line, local static server, marker |
+| `scripts/capture-samples.mjs` | how `sample/` was made |
 
-The server listens on `127.0.0.1` only, rejects other host names, stores nothing and never
-signs. The only signing in the project is `npm run marker`, with a key that exists for
-that one run.
+`site/` is self-contained and can be served by any static host.
 
 ## License
 

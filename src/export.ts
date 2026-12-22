@@ -1,129 +1,154 @@
 /**
- * The file under test: a small export of ledger header rows, as JSON or CSV.
- * It is never repaired, sorted or de-duplicated; anything odd rejects it whole.
+ * The file under test. It may list ledgers or transactions, as CSV/TSV, JSON,
+ * newline-delimited JSON, a Horizon page or a Stellar RPC response. It is never
+ * repaired, sorted or filled in; anything unreadable rejects it whole.
  */
-import { NETWORK, WINDOW, type Ledger } from './chain.js';
+export const MAX_EXPORT_BYTES = 4 * 1024 * 1024;
 
-export const MAX_EXPORT_BYTES = 16 * 1024;
-const COLUMNS = ['sequence', 'hash', 'closed_at', 'successful_transaction_count'] as const;
-
-export interface Row {
+export interface LedgerRow {
   sequence: number;
-  hash: string;
-  closedAt: string;
-  successful: number;
+  hash?: string;
+  closedAt?: string;
+  successful?: number;
 }
+
+export interface TxRow {
+  hash: string;
+  ledger?: number;
+}
+
+export type Parsed =
+  | { kind: 'ledgers'; format: string; rows: LedgerRow[] }
+  | { kind: 'transactions'; format: string; rows: TxRow[] };
 
 /** A file that cannot be trusted to say what it covers. */
 export class Rejected extends Error {}
 
-export interface Coverage {
-  present: number[];
-  missing: number[];
+type Cells = Record<string, unknown>;
+
+const pick = (cells: Cells, ...names: string[]): unknown => {
+  for (const name of names) {
+    const value = cells[name];
+    if (value !== undefined && value !== null && value !== '') return value;
+  }
+  return undefined;
+};
+
+function whole(value: unknown, what: string): number {
+  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) {
+    throw new Rejected(`${what} must be a whole number, got ${JSON.stringify(value)}`);
+  }
+  return n;
 }
 
-function row(cells: Record<string, unknown>, label: string): Row {
-  const keys = Object.keys(cells);
-  if (keys.length !== COLUMNS.length || !COLUMNS.every((c) => keys.includes(c))) {
-    throw new Rejected(`${label}: expected exactly the fields ${COLUMNS.join(', ')}`);
-  }
-  const { sequence, hash, closed_at: closedAt, successful_transaction_count: successful } = cells;
-  if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 1) {
-    throw new Rejected(`${label}: sequence must be a positive whole number`);
-  }
-  if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) {
-    throw new Rejected(`${label}: hash must be 64 lowercase hex characters`);
-  }
-  if (typeof closedAt !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(closedAt)) {
-    throw new Rejected(`${label}: closed_at must look like 2026-01-31T12:00:00Z`);
-  }
-  if (typeof successful !== 'number' || !Number.isSafeInteger(successful) || successful < 0) {
-    throw new Rejected(`${label}: successful_transaction_count must be a whole number, 0 or more`);
-  }
-  return { sequence, hash, closedAt, successful };
+function hex64(value: unknown, what: string): string {
+  const text = String(value).toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(text)) throw new Rejected(`${what} must be 64 hex characters`);
+  return text;
 }
 
-function parseJson(text: string): Row[] {
-  let data: unknown;
+/** Accepts ISO text, "2026-01-31 12:00:00 UTC" and Unix seconds. */
+function time(value: unknown, what: string): string {
+  const text = String(value).trim().replace(' UTC', 'Z').replace(' ', 'T');
+  const zoned = /(Z|[+-]\d\d(:?\d\d)?)$/.test(text) ? text : `${text}Z`;
+  const date = new Date(/^\d+$/.test(text) ? Number(text) * 1000 : zoned);
+  if (Number.isNaN(date.getTime())) throw new Rejected(`${what} is not a time: ${JSON.stringify(value)}`);
+  return date.toISOString().replace(/\.\d+Z$/, 'Z');
+}
+
+/** One CSV line, honouring double quotes. Quoted line breaks are not supported. */
+function split(line: string, separator: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (line[i + 1] === '"') cell += line[++i];
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === separator) {
+      cells.push(cell.trim());
+      cell = '';
+    } else cell += c;
+  }
+  if (quoted) throw new Rejected('a quoted value is never closed');
+  cells.push(cell.trim());
+  return cells;
+}
+
+function fromDelimited(text: string): { format: string; records: Cells[] } {
+  const [head = '', ...lines] = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  const separator = head.includes('\t') ? '\t' : head.includes(';') && !head.includes(',') ? ';' : ',';
+  const names = split(head, separator);
+  const records = lines.map((line, i) => {
+    const cells = split(line, separator);
+    if (cells.length !== names.length) throw new Rejected(`row ${i + 1}: expected ${names.length} values`);
+    return Object.fromEntries(names.map((name, j) => [name, cells[j]]));
+  });
+  return { format: separator === '\t' ? 'TSV' : 'CSV', records };
+}
+
+function fromJson(text: string): { format: string; records: Cells[] } {
+  let data: any;
+  let format = 'JSON';
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Rejected('the file is not valid JSON');
-  }
-  const top = data as { network?: unknown; ledgers?: unknown } | null;
-  if (typeof top !== 'object' || top === null || Object.keys(top).sort().join() !== 'ledgers,network') {
-    throw new Rejected('expected a JSON object with exactly "network" and "ledgers"');
-  }
-  if (top.network !== NETWORK) throw new Rejected(`the file is not declared as Stellar Testnet ("${NETWORK}")`);
-  if (!Array.isArray(top.ledgers)) throw new Rejected('"ledgers" must be a list');
-  return top.ledgers.map((entry, i) => {
-    if (typeof entry !== 'object' || entry === null) throw new Rejected(`row ${i + 1}: not an object`);
-    return row(entry as Record<string, unknown>, `row ${i + 1}`);
-  });
-}
-
-function parseCsv(text: string): Row[] {
-  const [head, ...lines] = text.split(/\r?\n/).filter((line) => line.trim() !== '');
-  if (head?.trim() !== COLUMNS.join(',')) throw new Rejected(`the CSV header line must be ${COLUMNS.join(',')}`);
-  return lines.map((line, i) => {
-    const cells = line.split(',').map((cell) => cell.trim());
-    if (cells.length !== COLUMNS.length) throw new Rejected(`row ${i + 1}: expected ${COLUMNS.length} values`);
-    const [sequence = '', hash = '', closedAt = '', successful = ''] = cells;
-    const whole = (value: string) => (/^\d+$/.test(value) ? Number(value) : value);
-    return row(
-      { sequence: whole(sequence), hash, closed_at: closedAt, successful_transaction_count: whole(successful) },
-      `row ${i + 1}`,
-    );
-  });
-}
-
-export function parseExport(text: string): Row[] {
-  if (Buffer.byteLength(text) > MAX_EXPORT_BYTES) throw new Rejected('the file is larger than 16 KB');
-  const body = text.replace(/^﻿/, '').trim();
-  const rows = body.startsWith('{') ? parseJson(body) : parseCsv(body);
-  if (rows.length > WINDOW) throw new Rejected(`the file has ${rows.length} rows; a window is ${WINDOW} ledgers`);
-  rows.forEach((current, i) => {
-    const earlier = rows.findIndex((other) => other.sequence === current.sequence);
-    if (earlier < i) {
-      throw new Rejected(`row ${i + 1}: ledger ${current.sequence} repeats row ${earlier + 1}`);
-    }
-    if (i > 0 && current.sequence < rows[i - 1]!.sequence) {
-      throw new Rejected(`row ${i + 1}: rows must be in ascending ledger order`);
-    }
-  });
-  return rows;
-}
-
-/** Every row must match its verified ledger exactly; only then is anything called missing. */
-export function compare(rows: Row[], ledgers: Ledger[]): Coverage {
-  for (const current of rows) {
-    const real = ledgers.find((ledger) => ledger.sequence === current.sequence);
-    if (!real) throw new Rejected(`ledger ${current.sequence} is outside the expected window`);
-    const differs = [
-      current.hash !== real.hash && 'hash',
-      current.closedAt !== real.closedAt && 'closed_at',
-      current.successful !== real.successful && 'successful_transaction_count',
-    ].filter(Boolean);
-    if (differs.length > 0) {
-      throw new Rejected(`ledger ${current.sequence}: ${differs.join(' and ')} does not match the real ledger`);
+    try {
+      data = text.split(/\r?\n/).filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
+      format = 'newline-delimited JSON';
+    } catch {
+      throw new Rejected('the file is not valid JSON');
     }
   }
-  const have = new Set(rows.map((current) => current.sequence));
-  const all = ledgers.map((ledger) => ledger.sequence);
-  return { present: all.filter((seq) => have.has(seq)), missing: all.filter((seq) => !have.has(seq)) };
+  if (data?._embedded?.records) [data, format] = [data._embedded.records, 'Horizon page'];
+  if (data?.result) [data, format] = [data.result, 'Stellar RPC response'];
+  const list = Array.isArray(data) ? data : (data?.ledgers ?? data?.transactions ?? data?.records);
+  if (!Array.isArray(list)) throw new Rejected('no list of rows found in the JSON');
+  if (!list.every((entry) => typeof entry === 'object' && entry !== null)) {
+    throw new Rejected('every row must be an object');
+  }
+  return { format, records: list };
 }
 
-export function toJson(ledgers: Ledger[]): string {
-  const rows = ledgers.map((l) => ({
-    sequence: l.sequence,
-    hash: l.hash,
-    closed_at: l.closedAt,
-    successful_transaction_count: l.successful,
-  }));
-  return JSON.stringify({ network: NETWORK, ledgers: rows }, null, 2) + '\n';
-}
+export function parseExport(text: string): Parsed {
+  if (text.length > MAX_EXPORT_BYTES) throw new Rejected('the file is larger than 4 MB');
+  const body = text.replace(/^\uFEFF/, '').trim();
+  const { format, records } = body.startsWith('{') || body.startsWith('[') ? fromJson(body) : fromDelimited(body);
+  const first = records[0];
+  if (!first) throw new Rejected('the file has no rows');
 
-export function toCsv(ledgers: Ledger[]): string {
-  const lines = ledgers.map((l) => [l.sequence, l.hash, l.closedAt, l.successful].join(','));
-  return [COLUMNS.join(','), ...lines].join('\n') + '\n';
+  const isTransactions =
+    pick(first, 'transaction_hash', 'tx_hash', 'txHash', 'source_account', 'envelope_xdr', 'envelopeXdr') !==
+      undefined || (pick(first, 'sequence', 'ledger_sequence') === undefined && pick(first, 'ledger') !== undefined);
+
+  if (isTransactions) {
+    const rows = records.map((cells, i): TxRow => {
+      const row: TxRow = { hash: hex64(pick(cells, 'transaction_hash', 'tx_hash', 'txHash', 'hash'), `row ${i + 1}: transaction hash`) };
+      const ledger = pick(cells, 'ledger', 'ledger_sequence', 'ledger_seq');
+      if (ledger !== undefined) row.ledger = whole(ledger, `row ${i + 1}: ledger`);
+      return row;
+    });
+    return { kind: 'transactions', format, rows };
+  }
+
+  const seen = new Set<number>();
+  const rows = records.map((cells, i): LedgerRow => {
+    const label = `row ${i + 1}`;
+    const sequence = whole(pick(cells, 'sequence', 'ledger_sequence', 'ledger_seq', 'ledger'), `${label}: ledger sequence`);
+    if (seen.has(sequence)) throw new Rejected(`${label}: ledger ${sequence} appears twice`);
+    seen.add(sequence);
+    const row: LedgerRow = { sequence };
+    const id = pick(cells, 'hash', 'ledger_hash');
+    const closedAt = pick(cells, 'closed_at', 'closedAt', 'ledgerCloseTime', 'close_time');
+    const successful = pick(cells, 'successful_transaction_count', 'tx_success_count');
+    if (id !== undefined) row.hash = hex64(id, `${label}: ledger hash`);
+    if (closedAt !== undefined) row.closedAt = time(closedAt, `${label}: close time`);
+    if (successful !== undefined) row.successful = whole(successful, `${label}: successful transaction count`);
+    return row;
+  });
+  return { kind: 'ledgers', format, rows };
 }

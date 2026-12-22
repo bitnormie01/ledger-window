@@ -3,73 +3,71 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Ledger Window</title>
+    <meta
+      http-equiv="content-security-policy"
+      content="default-src 'self'; connect-src 'self' https://horizon-testnet.stellar.org; img-src data:"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Ledger Window: did your Stellar export leave something out?</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="/style.css" />
-    <script src="/app.js" defer></script>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" type="module"></script>
   </head>
   <body>
     <main>
       <header>
         <h1>Ledger Window</h1>
-        <p>Which ledger did your export skip, and was your transaction in it?</p>
-        <span class="badge">Stellar Testnet · read only · no wallet</span>
+        <p>Did your Stellar export silently leave something out?</p>
+        <p class="sub">
+          Give it a ledger or transaction export. It rebuilds the real ledgers from their hashes and names what is
+          missing. Testnet only, read only, no wallet.
+          <a href="https://github.com/bitnormie01/ledger-window" rel="noopener noreferrer">Source</a>
+        </p>
       </header>
 
-      <dl class="facts">
-        <div>
-          <dt>Expected</dt>
-          <dd><strong>5 ledgers</strong> <span id="range">…</span></dd>
-        </div>
-        <div>
-          <dt>Your export</dt>
-          <dd><strong id="row-count">…</strong></dd>
-        </div>
-        <div>
-          <dt>Expected transaction</dt>
-          <dd><a id="tx-link" target="_blank" rel="noopener noreferrer">…</a></dd>
-        </div>
-      </dl>
-
-      <section class="controls" aria-label="What to check">
-        <div class="group" role="group" aria-label="Export">
-          <button type="button" id="use-omitted" aria-pressed="true">Sample: one row left out</button>
-          <button type="button" id="use-intact" aria-pressed="false">Sample: all five rows</button>
-          <label class="file">Open your file…<input type="file" id="file" accept=".json,.csv,text/csv,application/json" /></label>
-        </div>
-        <fieldset class="group">
-          <legend class="hidden">Where the real ledgers come from</legend>
-          <label><input type="radio" name="mode" value="live" checked /> Live from Testnet</label>
-          <label><input type="radio" name="mode" value="replay" /> Replay saved evidence</label>
-        </fieldset>
-        <button type="button" id="check" disabled>Check sample</button>
+      <section aria-label="Samples">
+        <h2>Try a real export</h2>
+        <div id="samples" class="group"></div>
+        <p id="story" class="story">One click loads a sample and checks it.</p>
       </section>
 
-      <p id="source" class="source" aria-live="polite">Not checked yet.</p>
-      <ol id="ledgers" class="ledgers"></ol>
+      <section aria-label="Your export">
+        <h2>Or check your own</h2>
+        <div class="group">
+          <label class="file">Open a CSV or JSON file…<input type="file" id="file" accept=".json,.csv,.tsv,.ndjson,.jsonl,.txt" /></label>
+          <span class="hint">or paste below. Nothing is uploaded.</span>
+        </div>
+        <textarea id="export" rows="7" spellcheck="false" aria-label="Export under test" placeholder="sequence,hash,closed_at,successful_transaction_count&#10;or: ledger,transaction_hash&#10;or a Horizon / Stellar RPC JSON response"></textarea>
+        <div class="group fields">
+          <label>First ledger you meant <input id="from" inputmode="numeric" placeholder="from file" /></label>
+          <label>Last ledger <input id="to" inputmode="numeric" placeholder="from file" /></label>
+          <label class="wide">Your transaction (optional) <input id="tx" spellcheck="false" placeholder="64-character hash" /></label>
+        </div>
+        <div class="group">
+          <label><input type="radio" name="mode" id="mode-live" checked /> Live from Testnet</label>
+          <label><input type="radio" name="mode" id="mode-replay" /> Offline: saved proof bundle</label>
+          <label class="file">Load a bundle…<input type="file" id="proof-file" accept=".json" /></label>
+          <button type="button" id="check" disabled>Check export</button>
+        </div>
+      </section>
 
-      <div class="panels" aria-live="polite">
-        <section class="panel" id="coverage">
-          <h2>Export coverage</h2>
-          <p class="verdict">Not checked</p>
-          <p class="detail">Headers only. This never says whether every transaction was exported.</p>
-        </section>
-        <section class="panel" id="receipt">
-          <h2>Expected transaction</h2>
-          <p class="verdict">Not checked</p>
-          <p class="detail">Looked up on Testnet, never read from your file.</p>
-        </section>
-      </div>
-
-      <section class="proof" id="proof" hidden>
+      <p id="status" class="source" aria-live="polite"></p>
+      <section id="result" hidden aria-live="polite">
+        <p id="headline"></p>
+        <p id="transaction"></p>
+        <p id="range" class="sub"></p>
+        <ol id="ledgers" class="ledgers"></ol>
+        <div id="absent">
+          <h2>Transactions your export does not have</h2>
+          <ul id="absent-list"></ul>
+        </div>
+        <div class="group">
+          <button type="button" id="save-missing">Download the missing list (CSV)</button>
+          <button type="button" id="save-proof">Download proof bundle (re-check offline)</button>
+        </div>
         <h2>Checks that passed</h2>
         <ul id="checks"></ul>
       </section>
-
-      <details>
-        <summary>View or edit the export under test</summary>
-        <textarea id="export" rows="12" spellcheck="false" aria-label="Export under test"></textarea>
-      </details>
     </main>
   </body>
 </html>

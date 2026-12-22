@@ -1,7 +1,7 @@
 {
   "name": "ledger-window",
-  "version": "1.0.0",
-  "description": "Find the ledger a Stellar export skipped, and prove whether your transaction was in it.",
+  "version": "2.0.0",
+  "description": "Check a Stellar ledger or transaction export for missing data, proven from ledger hashes.",
   "license": "MIT",
   "author": "bitnormie01",
   "repository": {
@@ -13,15 +13,13 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/build-site.mjs",
     "prestart": "npm run build",
-    "start": "node dist/src/server.js",
+    "start": "node dist/src/serve.js",
     "precheck": "npm run build",
-    "check": "node dist/src/cli.js",
+    "check": "node dist/src/main.js",
     "premarker": "npm run build",
     "marker": "node dist/src/marker.js",
-    "precapture": "npm run build",
-    "capture": "node dist/src/capture-cli.js",
     "pretest": "npm run build",
     "test": "node --test \"dist/test/*.test.js\""
   },
@@ -30,6 +28,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.8",
+    "esbuild": "^0.25.11",
     "typescript": "7.1.2"
   }
 }

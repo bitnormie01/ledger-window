@@ -1,62 +1,70 @@
 /**
- * `npm run check -- <export.json|csv> [--replay] [--sample folder]`
- * Exit code: 0 all five headers present, 1 ledgers missing, 2 rejected or not verified.
+ * `npm run check -- <export> [--from N --to N] [--tx HASH] [--proof bundle.json] [--save bundle.json]`
+ * Exit code: 0 complete, 1 something is missing or wrong, 2 rejected or not verified.
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
-import { check, type Report } from './check.js';
-import { loadEvidence } from './evidence.js';
+import { check, headline, transactionLine, type Report, type Request } from './check.js';
+import { emptyProof, horizonSource, parseProof, proofSource, recording } from './source.js';
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    replay: { type: 'boolean', default: false },
-    sample: { type: 'string', default: fileURLToPath(new URL('../../sample', import.meta.url)) },
-  },
-});
+const USAGE = `Usage: npm run check -- <export.json|csv> [--from N --to N] [--tx HASH]
+                       [--proof bundle.json]  check offline against a saved proof bundle
+                       [--save bundle.json]   save what was read, for offline re-checks`;
 
 export function describe(report: Report): string {
-  const { coverage, receipt } = report;
-  const lines = [
-    report.mode === 'live'
-      ? `Mode: live, read from Testnet at ${report.checkedAt}`
-      : `Mode: dated replay of evidence captured ${report.capturedAt} (network not contacted)`,
-  ];
-  if ('reason' in coverage) {
-    lines.push(`Export: ${coverage.status.toUpperCase()}: ${coverage.reason}`);
-  } else {
-    lines.push(`Export: ${coverage.present.length}/5 ledger headers present (headers only, not their transactions)`);
-    for (const sequence of coverage.missing) lines.push(`  MISSING ledger ${sequence}: no row. Missing is not zero.`);
-    for (const ledger of report.ledgers) {
-      if (coverage.present.includes(ledger.sequence) && ledger.successful === 0) {
-        lines.push(`  ledger ${ledger.sequence} is present and reports 0 successful transactions`);
-      }
+  const lines = [headline(report)];
+  if (report.from !== undefined) {
+    const note = report.rangeFromFile ? " (taken from the file: rows lost at either end can't be seen)" : '';
+    lines.push(`Range: ledgers ${report.from} to ${report.to}${note}`);
+  }
+  for (const ledger of report.ledgers) {
+    if (ledger.state === 'wrong') lines.push(`  WRONG   ledger ${ledger.sequence}: ${ledger.problems.join('; ')}`);
+    else if (ledger.absent) {
+      lines.push(`  ledger ${ledger.sequence} lacks ${ledger.absent.length} of ${ledger.transactions} transactions:`);
+      for (const tx of ledger.absent) lines.push(`    ${tx.hash}${tx.successful ? '' : '  (failed)'}`);
+    } else if (ledger.state === 'missing') {
+      const inside = ledger.transactions === undefined ? '' : ` (the ledger has ${ledger.transactions} transactions)`;
+      lines.push(`  MISSING ledger ${ledger.sequence}${inside}`);
     }
   }
-  if (receipt.status === 'verified') {
-    const where = receipt.inMissingLedger === null ? '' : receipt.inMissingLedger ? ', which your file lacks' : ', which your file has';
-    lines.push(`Transaction ${report.txHash}`, `  succeeded in ledger ${receipt.ledger}${where}`);
-  } else {
-    lines.push(`Transaction: NOT VERIFIED: ${receipt.reason}`);
-  }
+  if (report.transaction) lines.push(transactionLine(report));
   return lines.join('\n');
 }
 
-const file = positionals[0];
-if (!file) {
-  console.error('Usage: npm run check -- <export.json|export.csv> [--replay] [--sample folder]');
-  process.exit(2);
-}
-
-try {
-  const report = await check(await readFile(file, 'utf8'), await loadEvidence(values.sample), {
-    mode: values.replay ? 'replay' : 'live',
+export async function main(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      from: { type: 'string' },
+      to: { type: 'string' },
+      tx: { type: 'string' },
+      proof: { type: 'string' },
+      save: { type: 'string' },
+    },
   });
+  const file = positionals[0];
+  if (!file) {
+    console.error(USAGE);
+    return 2;
+  }
+  const request: Request = {
+    exportText: await readFile(file, 'utf8'),
+    ...(values.from && { from: Number(values.from) }),
+    ...(values.to && { to: Number(values.to) }),
+    ...(values.tx && { txHash: values.tx }),
+  };
+  const saved = values.proof ? parseProof(await readFile(values.proof, 'utf8')) : undefined;
+  const read = emptyProof();
+  const report = await check(request, saved ? proofSource(saved) : recording(horizonSource(), read));
+  console.log(
+    saved
+      ? `Offline replay of a proof bundle saved ${saved.capturedAt}; the network was not contacted.`
+      : 'Live check against Stellar Testnet Horizon.',
+  );
   console.log(describe(report));
-  const verified = report.receipt.status === 'verified';
-  process.exitCode = report.coverage.status === 'complete' && verified ? 0 : report.coverage.status === 'missing' && verified ? 1 : 2;
-} catch (error) {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 2;
+  if (values.save && !saved) await writeFile(values.save, JSON.stringify(read) + '\n');
+  if (report.status === 'rejected' || report.status === 'not-verified') return 2;
+  if (report.transaction?.status === 'not-verified') return 2;
+  return report.status === 'complete' && report.transaction?.inExport !== false ? 0 : 1;
 }
