@@ -1,6 +1,6 @@
 # Ledger Window
 
-[![Watch the demo: one default Horizon query returns 10 of 30 ledgers](docs/demo/thumbnail.png)](docs/demo/ledger-window-demo.mp4)
+[![Watch the demo (89 seconds): one default Horizon query returns 10 of 30 ledgers](docs/demo/thumbnail.png)](docs/demo/ledger-window-demo.mp4)
 
 **Did your Stellar export silently leave something out?**
 
