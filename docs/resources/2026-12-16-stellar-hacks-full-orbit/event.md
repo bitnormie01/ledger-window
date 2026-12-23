@@ -1,0 +1,5 @@
+# Stellar Hacks: Full Orbit — dated event evidence
+Source: [Details](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail), [Rules](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/rules), [Resources](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/resources), initially captured Dec 16 2026. Source not freshly accessible in this audit. Organizer: Stellar Hacks team on behalf of SDF; DoraHacks platform.
+Captured UTC dates: submission open Dec 14 16:00, deadline Dec 29 20:00 UTC (Dec 30 01:30 IST). Current official countdown controls.
+Judging weights: Working product 30, Innovation 25, Market fit 25, Code quality 20; ties favor working product; unverifiable work is not scored.
+One open prize pool, no mandatory track. Public open-source repo, genuine Stellar references and clear run instructions required; video optional. The event's run-instructions heading is **How to run**. Original work only; don't use misleading content, fake/borrowed evidence or manipulate accounts. Eligibility/rights/allowed entry count and genuine proof acceptance must be verified live, especially read-only input references; no entry is claimed.

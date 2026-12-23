@@ -1,8 +1,15 @@
+<!-- readme-schema: R3-cli-tool v1 + event-overlay -->
 # Ledger Window
+
+Check Stellar ledger and transaction exports for missing data.
+
+## Demo
 
 **Live page (Testnet, runs in your browser):** https://bitnormie01.github.io/ledger-window/
 
 [![Watch the demo (89 seconds): one default Horizon query returns 10 of 30 ledgers](docs/demo/thumbnail.png)](docs/demo/ledger-window-demo.mp4)
+
+## What it does
 
 **Did your Stellar export silently leave something out?**
 
@@ -10,8 +17,6 @@ Give Ledger Window a ledger or transaction export. It rebuilds the real Testnet 
 their hashes and names what the file does not have: missing ledgers, wrong rows, missing
 transactions, and whether the one transaction you care about is in it. It runs in the browser
 (a static page, no server, no wallet, nothing uploaded) or from the command line.
-
-## The problem
 
 A short export looks exactly like a complete one. With Horizon's defaults:
 
@@ -24,9 +29,7 @@ Neither raises an error. Forgetting the flag has happened in real code: in
 monitoring poller never asked for failed transactions, so its "transaction failed" alert could
 never fire, and its tests did not notice.
 
-## Who it is for
-
-Someone about to publish, hand on or rely on a slice of Stellar data: a tutorial or workshop
+**Who it is for:** Someone about to publish, hand on or rely on a slice of Stellar data: a tutorial or workshop
 author, an analyst, a developer attaching data to a bug report, a reviewer who was sent such a
 file.
 
@@ -34,7 +37,7 @@ To be plain about demand: **no one is known to have asked for this tool**, and i
 yet. The evidence above is that the mistake it catches is easy to make, not that people will
 use a checker for it.
 
-## Try it
+## Quickstart
 
 Node 22.12 or later. No accounts, keys or environment variables.
 
@@ -64,7 +67,15 @@ bundle** that repeats the check with no network.
 `npm run marker` writes a new transaction of your own to Testnet (throwaway key, funded by
 Friendbot, never saved).
 
-## Command line
+## Built at Stellar Hacks: Full Orbit
+
+Open pool, developer tooling. Team/entrant details are not independently verified here. The repository records work during the event and subsequent documentation repair; no claim of organizer acceptance or submitted entry. See [recovery runsheet](docs/guide/2026-12-23-stellar-hacks-full-orbit-runsheet.md) for exact historical/current boundaries, limitations and unresolved gates.
+
+## Install
+
+Node 22.12 or later. Run npm ci using the committed package lock. npm run build creates the static site.
+
+## Usage
 
 ```sh
 npm run check -- sample/ledger-page.json --from 6387355 --to 6387384 --tx a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa
@@ -75,7 +86,7 @@ npm run check -- my-export.csv --from 100 --to 200 --save proof.json
 Exit code `0`: nothing missing. `1`: something is missing or wrong. `2`: the file was rejected
 or something could not be verified. So it can gate a publishing script.
 
-## What it reads
+## Commands / API reference
 
 CSV, TSV or semicolon-separated text with a header line; JSON arrays; newline-delimited JSON; a
 Horizon page; a Stellar RPC `getLedgers` or `getTransactions` response.
@@ -89,8 +100,9 @@ Column names follow Horizon and RPC; the other spellings are meant for warehouse
 No file from stellar-etl or Hubble itself has been tried. A file with a repeated ledger or an
 unreadable value is rejected whole.
 
-## How the proof works
+## How it works
 
+### How the proof works
 A ledger's ID is the SHA-256 of its header. The header names the ID of the ledger before it and
 contains the SHA-256 of the results of every transaction in the ledger. So the tool:
 
@@ -104,8 +116,7 @@ Anything that does not add up is shown as **not verified**, never as complete.
 To check a proof bundle against SDF's history archive, without Horizon or this code
 (Python 3.9+): `python scripts/verify-archive.py sample/proof.json`.
 
-## On Testnet
-
+### On Testnet
 | | |
 |---|---|
 | Marker transaction (`ManageData`, `ledger-window:marker`) | [`a14b99fa…e39fa`](https://stellar.expert/explorer/testnet/tx/a14b99fadbea3f3fbce17509a637734e5c21861787c52cde250a61c78a0e39fa) |
@@ -113,7 +124,33 @@ To check a proof bundle against SDF's history archive, without Horizon or this c
 
 There is no contract: the tool reads ledger data, so there is nothing to deploy.
 
-## Limits
+### Development
+`npm test` runs offline, against the real saved bytes in `sample/` (altered in places to see
+the checks fail). CI runs it on Linux and Windows.
+
+| Path | What it holds |
+|---|---|
+| `src/chain.ts` | the hash checks; pure |
+| `src/export.ts` | reading the file under test |
+| `src/check.ts` | comparing the two |
+| `src/source.ts` | Testnet Horizon (one fixed host) and proof bundles |
+| `src/web.ts`, `public/` | the page; `npm run build` puts it in `site/` |
+| `src/cli.ts`, `src/serve.ts`, `src/marker.ts` | command line, local static server, marker |
+| `scripts/capture-samples.mjs` | how `sample/` was made |
+
+`site/` is self-contained and can be served by any static host.
+
+## How to run
+
+```sh
+git clone https://github.com/bitnormie01/ledger-window.git
+cd ledger-window
+npm ci
+npm start
+```
+Open http://127.0.0.1:4173. No credentials or wallet needed by the read-only app. Run npm test to recheck offline code paths. Optional sample/marker write commands are not part of startup or ordinary checking; they require separate authorized Testnet-only use.
+
+## Roadmap
 
 - **Testnet only.**
 - **The anchor is trusted.** The hashes prove the ledgers are consistent with each other. That
@@ -133,23 +170,6 @@ Finding gaps is not new: Galexie's
 [`detect-gaps`](https://developers.stellar.org/docs/data/indexers/build-your-own/galexie/admin_guide/running)
 audits a data lake, and Horizon has its own gap detection for its database. Both serve whoever
 runs the pipeline. Ledger Window serves whoever holds the exported file.
-
-## Development
-
-`npm test` runs offline, against the real saved bytes in `sample/` (altered in places to see
-the checks fail). CI runs it on Linux and Windows.
-
-| Path | What it holds |
-|---|---|
-| `src/chain.ts` | the hash checks; pure |
-| `src/export.ts` | reading the file under test |
-| `src/check.ts` | comparing the two |
-| `src/source.ts` | Testnet Horizon (one fixed host) and proof bundles |
-| `src/web.ts`, `public/` | the page; `npm run build` puts it in `site/` |
-| `src/cli.ts`, `src/serve.ts`, `src/marker.ts` | command line, local static server, marker |
-| `scripts/capture-samples.mjs` | how `sample/` was made |
-
-`site/` is self-contained and can be served by any static host.
 
 ## License
 

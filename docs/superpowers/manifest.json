@@ -1,0 +1,153 @@
+{
+  "project": "ledger-window",
+  "spec": "docs/superpowers/specs/2026-12-23-ledger-window-design.md",
+  "subsystems": [
+    "proof",
+    "interface",
+    "delivery",
+    "readme"
+  ],
+  "tasks": [
+    {
+      "id": "proof:1",
+      "subsystem": "proof",
+      "title": "Revalidate export parser and cryptographic proof coverage",
+      "plan": "docs/superpowers/plans/2026-12-23-ledger-window-proof.md",
+      "depends_on": [],
+      "effort": "high",
+      "model_tier": "top",
+      "files": {
+        "create": [],
+        "modify": [],
+        "test": [
+          "src/export.ts",
+          "src/chain.ts",
+          "src/source.ts",
+          "src/check.ts",
+          "sample/proof.json",
+          "test/export.test.ts",
+          "test/check.test.ts"
+        ]
+      },
+      "provides": [
+        "check(request: Request, source: Source): Promise<Report>"
+      ],
+      "requires": [],
+      "gate": {
+        "run": "npm test && printf 'PASS\\n'",
+        "expect": "PASS"
+      },
+      "commit": "test: revalidate ledger-window proof boundary",
+      "human_gate": false,
+      "allow_empty": true,
+      "status": "pending"
+    },
+    {
+      "id": "interface:2",
+      "subsystem": "interface",
+      "title": "Verify CLI replay and existing static server",
+      "plan": "docs/superpowers/plans/2026-12-23-ledger-window-interface.md",
+      "depends_on": [
+        "proof:1"
+      ],
+      "effort": "medium",
+      "model_tier": "standard",
+      "files": {
+        "create": [],
+        "modify": [],
+        "test": [
+          "src/cli.ts",
+          "src/main.ts",
+          "src/serve.ts",
+          "src/web.ts",
+          "scripts/build-site.mjs",
+          "public/index.html",
+          "sample/complete.json",
+          "sample/proof.json",
+          "test/tools.test.ts"
+        ]
+      },
+      "provides": [
+        "main(argv: string[]): Promise<number>"
+      ],
+      "requires": [
+        "check(request: Request, source: Source): Promise<Report>"
+      ],
+      "gate": {
+        "run": "node --test dist/test/tools.test.js && node dist/src/main.js sample/complete.json --proof sample/proof.json && printf 'PASS\\n'",
+        "expect": "PASS"
+      },
+      "commit": "test: revalidate ledger-window interface boundary",
+      "human_gate": false,
+      "allow_empty": true,
+      "status": "pending"
+    },
+    {
+      "id": "delivery:3",
+      "subsystem": "delivery",
+      "title": "Inspect public Pages and committed media metadata",
+      "plan": "docs/superpowers/plans/2026-12-23-ledger-window-delivery.md",
+      "depends_on": [
+        "interface:2"
+      ],
+      "effort": "medium",
+      "model_tier": "standard",
+      "files": {
+        "create": [],
+        "modify": [],
+        "test": [
+          ".github/workflows/pages.yml",
+          ".github/workflows/ci.yml",
+          "docs/demo/ledger-window-demo.mp4",
+          "README.md"
+        ]
+      },
+      "provides": [
+        "Existing Pages GET reachable and media metadata parseable"
+      ],
+      "requires": [
+        "main(argv: string[]): Promise<number>"
+      ],
+      "gate": {
+        "run": "curl -fsS --max-time 20 https://bitnormie01.github.io/ledger-window/ >/dev/null && ffprobe -v error -show_entries format=duration docs/demo/ledger-window-demo.mp4 && printf 'PASS\\n'",
+        "expect": "PASS"
+      },
+      "commit": "test: revalidate ledger-window delivery boundary",
+      "human_gate": false,
+      "allow_empty": true,
+      "status": "pending"
+    },
+    {
+      "id": "readme:4",
+      "subsystem": "readme",
+      "title": "Verify judge-facing README schema",
+      "plan": "docs/superpowers/plans/2026-12-23-ledger-window-readme.md",
+      "depends_on": [
+        "delivery:3"
+      ],
+      "effort": "medium",
+      "model_tier": "standard",
+      "files": {
+        "create": [],
+        "modify": [],
+        "test": [
+          "README.md"
+        ]
+      },
+      "provides": [
+        "README heading conformance"
+      ],
+      "requires": [
+        "Existing Pages GET reachable and media metadata parseable"
+      ],
+      "gate": {
+        "run": "python3 -c 'from pathlib import Path; import re; t=Path(\"README.md\").read_text(); assert t.splitlines()[0]==\"<!-- readme-schema: R3-cli-tool v1 + event-overlay -->\"; assert re.findall(r\"^#{1,2} .*$\",\"\\n\".join(t.split(chr(96)*3)[::2]),re.M)==[\"# Ledger Window\", \"## Demo\", \"## What it does\", \"## Quickstart\", \"## Built at Stellar Hacks: Full Orbit\", \"## Install\", \"## Usage\", \"## Commands / API reference\", \"## How it works\", \"## How to run\", \"## Roadmap\", \"## License\"]; print(\"PASS\")'",
+        "expect": "PASS"
+      },
+      "commit": "test: verify restored README schema",
+      "human_gate": false,
+      "allow_empty": true,
+      "status": "pending"
+    }
+  ]
+}
