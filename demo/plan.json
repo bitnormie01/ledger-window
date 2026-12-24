@@ -1,0 +1,84 @@
+{
+  "title": "Ledger Window",
+  "baseUrl": "https://bitnormie01.github.io/ledger-window/",
+  "viewport": {
+    "width": 1360,
+    "height": 765
+  },
+  "layout": "framed",
+  "targetSeconds": 90,
+  "disclosures": [
+    "Public Stellar Testnet examples and prior results",
+    "synthetic voice Kokoro af_heart",
+    "no sped-up footage"
+  ],
+  "scenes": [
+    {
+      "id": "s0",
+      "title": "Ledger Window",
+      "minSeconds": 6.3,
+      "retakes": 3,
+      "sentences": [
+        "A successful export can still leave out the payment you need to find."
+      ]
+    },
+    {
+      "id": "s1",
+      "title": "Define the range",
+      "minSeconds": 18.8,
+      "retakes": 3,
+      "sentences": [
+        "An analyst sends you an export to investigate a missing transaction.",
+        "Every record in the file looks reasonable.",
+        "Before searching the rows, ask what the file should cover.",
+        "Here we expect thirty consecutive ledgers and a known marker transaction."
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "Twenty missing ledgers",
+      "minSeconds": 24,
+      "retakes": 3,
+      "sentences": [
+        "Ledger Window compares the exported page with the requested range.",
+        "The default query returned just ten ledgers.",
+        "Twenty are missing, including the ledger containing our marker.",
+        "Searching this file for the transaction would give a misleading answer.",
+        "The report tells us where coverage ends and which records to fetch next."
+      ]
+    },
+    {
+      "id": "s3",
+      "title": "A second way to lose data",
+      "minSeconds": 20.2,
+      "retakes": 3,
+      "sentences": [
+        "Even a single ledger can produce an incomplete export.",
+        "This query leaves out a failed transaction.",
+        "Compare it with the version that includes failures and asks for a larger page.",
+        "The complete sample accounts for all twenty eight transactions in that ledger."
+      ]
+    },
+    {
+      "id": "s4",
+      "title": "Keep the proof",
+      "minSeconds": 13,
+      "retakes": 3,
+      "sentences": [
+        "Keep the report alongside the original export and the proof bundle.",
+        "Another reviewer can check the comparison.",
+        "A complete result only covers the range you asked about."
+      ]
+    },
+    {
+      "id": "s5",
+      "title": "Try it yourself",
+      "minSeconds": 5.8,
+      "retakes": 3,
+      "sentences": [
+        "Scan for the sample queries and try them against your own export."
+      ]
+    }
+  ],
+  "generatedFrom": "docs/demo/2026-12-24-demo-script.md@sha256:300380dfd4410c130b78de1e6197095f1fa58487071f02e7ee1da512cb77df2d"
+}
